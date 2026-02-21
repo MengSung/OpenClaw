@@ -1,0 +1,28 @@
+# OpenClaw runtime/state (sensitive or large)
+.openclaw-home/
+.openclaw-runtime/
+.openclaw-state/
+
+# Credentials and local config
+config/openclaw.json
+config/*.bak
+config/*.bak.*
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Node/Python artifacts
+node_modules/
+coverage/
+dist/
+.pytest_cache/
+__pycache__/
+*.pyc
+
+# Logs and temp
+*.log
+*.tmp
+.DS_Store

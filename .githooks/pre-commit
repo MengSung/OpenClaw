@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Block known sensitive files outright
+BLOCKED_PATHS_REGEX='^(config/openclaw\.json|\.env|\.env\.|.*\.pem$|.*\.key$|.*\.p12$|.*\.pfx$)'
+
+staged_files="$(git diff --cached --name-only --diff-filter=ACMR)"
+
+if [[ -z "${staged_files}" ]]; then
+  exit 0
+fi
+
+while IFS= read -r file; do
+  [[ -z "$file" ]] && continue
+
+  if [[ "$file" =~ $BLOCKED_PATHS_REGEX ]]; then
+    echo "[pre-commit] blocked sensitive file: $file"
+    exit 1
+  fi
+
+done <<< "$staged_files"
+
+# Secret pattern scan on staged content
+if git diff --cached -U0 | rg -n --no-messages '(sk-[A-Za-z0-9]{20,}|OPENCLAW_GATEWAY_TOKEN|LINE_CHANNEL_SECRET|LINE_CHANNEL_ACCESS_TOKEN|client_secret|api[_-]?key\s*[:=]\s*["'"'"']?[A-Za-z0-9_\-]{12,})' >/dev/null; then
+  echo "[pre-commit] possible secret detected in staged changes"
+  echo "[pre-commit] remove secret or move to env/vault before commit"
+  exit 1
+fi
+
+exit 0
