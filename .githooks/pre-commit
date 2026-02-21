@@ -20,8 +20,9 @@ while IFS= read -r file; do
 
 done <<< "$staged_files"
 
-# Secret pattern scan on staged content
-if git diff --cached -U0 | rg -n --no-messages '(sk-[A-Za-z0-9]{20,}|OPENCLAW_GATEWAY_TOKEN|LINE_CHANNEL_SECRET|LINE_CHANNEL_ACCESS_TOKEN|client_secret|api[_-]?key\s*[:=]\s*["'"'"']?[A-Za-z0-9_\-]{12,})' >/dev/null; then
+# Secret pattern scan on staged content.
+# Intentionally avoid matching plain variable names in docs to reduce false positives.
+if git diff --cached -U0 | rg -n --no-messages '(sk-[A-Za-z0-9]{20,}|(OPENCLAW_GATEWAY_TOKEN|LINE_CHANNEL_SECRET|LINE_CHANNEL_ACCESS_TOKEN|client_secret|api[_-]?key)\s*[:=]\s*["'"'"']?[A-Za-z0-9_\-]{12,})' >/dev/null; then
   echo "[pre-commit] possible secret detected in staged changes"
   echo "[pre-commit] remove secret or move to env/vault before commit"
   exit 1
