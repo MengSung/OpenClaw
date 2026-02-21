@@ -2,6 +2,7 @@
 .openclaw-home/
 .openclaw-runtime/
 .openclaw-state/
+worktrees/
 
 # Credentials and local config
 config/openclaw.json
