@@ -10,9 +10,16 @@ export async function detectNgrokHttpsUrl(fetcher: typeof fetch = fetch): Promis
     throw new Error("ngrok_api_unavailable");
   }
 
-  const body = (await res.json()) as {
+  let body: {
     tunnels?: Array<{ proto?: string; public_url?: string }>;
   };
+  try {
+    body = (await res.json()) as {
+      tunnels?: Array<{ proto?: string; public_url?: string }>;
+    };
+  } catch {
+    throw new Error("ngrok_api_unavailable");
+  }
 
   const url = body.tunnels?.find((t) => t.proto === "https")?.public_url;
   if (!url) {

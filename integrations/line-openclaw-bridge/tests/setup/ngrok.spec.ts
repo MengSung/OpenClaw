@@ -49,4 +49,17 @@ describe("detectNgrokHttpsUrl", () => {
       "ngrok_api_unavailable"
     );
   });
+
+  it("normalizes ngrok response parse failures to ngrok_api_unavailable", async () => {
+    const fetcher = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => {
+        throw new Error("invalid json");
+      }
+    });
+
+    await expect(detectNgrokHttpsUrl(fetcher as any)).rejects.toThrow(
+      "ngrok_api_unavailable"
+    );
+  });
 });
