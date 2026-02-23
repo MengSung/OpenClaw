@@ -47,6 +47,21 @@ describe("setup schema", () => {
     ).toThrow();
   });
 
+  it("rejects non-https ngrok base url", () => {
+    expect(() =>
+      SetupInputSchema.parse({
+        tenantId: "tenant-a",
+        lineDestination: "U123",
+        lineChannelSecret: "secret",
+        lineAccessToken: "token",
+        openclawBaseUrl: "http://127.0.0.1:18789",
+        openclawToken: "oc-token",
+        ngrokBaseUrl: "http://abc.ngrok-free.app",
+        port: 8080
+      })
+    ).toThrow();
+  });
+
   it("rejects ports outside 1..65535 and non-integers", () => {
     const base = {
       tenantId: "tenant-a",
@@ -70,5 +85,11 @@ describe("setup schema", () => {
     expect(buildWebhookUrl("https://abc.ngrok-free.app/base?a=1#frag")).toBe(
       "https://abc.ngrok-free.app/base/line/webhook"
     );
+  });
+
+  it("does not append webhook path when already present", () => {
+    expect(
+      buildWebhookUrl("https://abc.ngrok-free.app/base/line/webhook?test=1#frag")
+    ).toBe("https://abc.ngrok-free.app/base/line/webhook");
   });
 });
