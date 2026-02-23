@@ -22,8 +22,10 @@ npm install
 2. Create runtime env file:
 
 ```bash
-cp .env.example .env
+[ -f .env ] || cp .env.example .env
 ```
+
+Do not overwrite an existing `.env` unless you intentionally want to reset it to example values.
 
 3. Update `.env` values:
 
@@ -39,7 +41,7 @@ For operator-focused onboarding (phone LINE message -> bridge -> OpenClaw reply)
 
 ```bash
 cd integrations/line-openclaw-bridge
-cp .env.example .env
+[ -f .env ] || cp .env.example .env
 set -a && source .env && set +a
 PORT=<PORT> npx tsx --eval 'import { buildServer } from "./src/server.js"; import { loadConfig } from "./src/config/load-config.js"; const config = loadConfig(process.env); const app = buildServer({ config }); const address = await app.listen({ host: "0.0.0.0", port: config.port }); console.log(JSON.stringify({ level: "info", message: "server_listening", address }));'
 ```

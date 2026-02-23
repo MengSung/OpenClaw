@@ -34,8 +34,10 @@ curl -sS -X POST "$OPENCLAW_BASE_URL/agent" \
 ```bash
 cd integrations/line-openclaw-bridge
 npm install
-cp .env.example .env
+[ -f .env ] || cp .env.example .env
 ```
+
+若你已經有既有 `.env` 設定，請不要覆蓋，除非你確定要改回範例值。
 
 先啟動 bridge（終端 A）：
 
