@@ -64,7 +64,27 @@ function isAbortError(error: unknown): boolean {
 
 function buildEndpointUrl(baseUrl: string, agentPath: string): string {
   const base = new URL(baseUrl);
-  const endpoint = new URL(agentPath, base);
+  const trimmedAgentPath = agentPath.trim();
+
+  if (
+    isSchemeLikePath(trimmedAgentPath) ||
+    trimmedAgentPath.startsWith("//")
+  ) {
+    throw new Error(
+      "OpenClaw agentPath must resolve to the same origin as baseUrl"
+    );
+  }
+
+  const normalizedBasePath = base.pathname.replace(/\/+$/, "");
+  const normalizedAgentPath = trimmedAgentPath.replace(/^\/+/, "");
+  const joinedPath =
+    normalizedAgentPath.length > 0
+      ? `${normalizedBasePath}/${normalizedAgentPath}`
+      : `${normalizedBasePath || "/"}`;
+  const endpoint = new URL(base.toString());
+  endpoint.pathname = joinedPath.startsWith("/") ? joinedPath : `/${joinedPath}`;
+  endpoint.search = "";
+  endpoint.hash = "";
 
   if (endpoint.origin !== base.origin) {
     throw new Error(
@@ -73,4 +93,8 @@ function buildEndpointUrl(baseUrl: string, agentPath: string): string {
   }
 
   return endpoint.toString();
+}
+
+function isSchemeLikePath(value: string): boolean {
+  return /^[a-zA-Z][a-zA-Z\d+.-]*:/.test(value);
 }

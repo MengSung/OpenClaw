@@ -84,6 +84,49 @@ describe("OpenClawClient", () => {
   );
 
   it.each([
+    {
+      baseUrl: "https://openclaw.example/api",
+      agentPath: "v1/agent/reply",
+      expectedUrl: "https://openclaw.example/api/v1/agent/reply"
+    },
+    {
+      baseUrl: "https://openclaw.example/api",
+      agentPath: "/v1/agent/reply",
+      expectedUrl: "https://openclaw.example/api/v1/agent/reply"
+    },
+    {
+      baseUrl: "https://openclaw.example/api/",
+      agentPath: "v1/agent/reply",
+      expectedUrl: "https://openclaw.example/api/v1/agent/reply"
+    },
+    {
+      baseUrl: "https://openclaw.example/api/",
+      agentPath: "/v1/agent/reply",
+      expectedUrl: "https://openclaw.example/api/v1/agent/reply"
+    }
+  ])(
+    "preserves baseUrl path prefix when joining ($baseUrl + $agentPath)",
+    async ({ baseUrl, agentPath, expectedUrl }) => {
+      const fetcher = vi
+        .fn()
+        .mockResolvedValue(new Response(JSON.stringify({ outputText: "ok" })));
+
+      const client = new OpenClawClient({
+        baseUrl,
+        token: "secret-token",
+        agentPath,
+        timeoutMs: 500,
+        fetcher
+      });
+
+      await client.reply("tenant-1", "user-1", "hello");
+
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(fetcher.mock.calls[0]?.[0]).toBe(expectedUrl);
+    }
+  );
+
+  it.each([
     "https://evil.example/steal",
     "http:/evil.example/x",
     "http:evil.example/x",
