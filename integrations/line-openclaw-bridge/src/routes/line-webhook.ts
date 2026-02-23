@@ -7,7 +7,8 @@ import {
 } from "../reply/line-reply-client.js";
 import { verifyLineSignature } from "../security/verify-line-signature.js";
 import {
-  resolveTenant as defaultResolveTenant,
+  resolveTenant as resolveTenantLookup,
+  type TenantConfig,
   type TenantResolveInput
 } from "../tenants/resolve-tenant.js";
 import type { LineMessageEvent, LineWebhookBody, LineWebhookEvent } from "../types/line.js";
@@ -17,7 +18,7 @@ type Tenant = AppConfig["tenants"][number];
 export type VerifySignatureInput = {
   rawBody: string;
   signature: string;
-  tenants: Tenant[];
+  tenant: Tenant;
 };
 
 export type VerifySignatureFn = (input: VerifySignatureInput) => boolean;
@@ -54,13 +55,6 @@ export function registerLineWebhookRoute(
   const fallbackText = options.fallbackText ?? defaultFallbackText;
 
   app.post("/line/webhook", async (request, reply) => {
-    const signature = getHeaderValue(request.headers["x-line-signature"]);
-    const rawBody = getRawBody(request);
-
-    if (!verifySignature({ rawBody, signature, tenants: options.tenants })) {
-      return reply.code(403).send({ ok: false, error: "invalid_signature" });
-    }
-
     const body = parseBody(request.body);
     const tenant = resolveTenant(
       {
@@ -74,55 +68,52 @@ export function registerLineWebhookRoute(
       return reply.code(200).send({ ok: true, skipped: "tenant_not_found" });
     }
 
-    for (const event of body.events ?? []) {
-      if (!isTextMessageEvent(event)) {
-        continue;
-      }
-
-      const userId = event.source?.userId;
-      if (!userId || userId.length === 0) {
-        continue;
-      }
-
-      const fallbackReply = fallbackText(options.fallbackReplyText);
-
-      try {
-        const openclawText = await openclawReply(tenant.tenantId, userId, event.message.text);
-        const replyText =
-          openclawText.trim().length > 0 ? openclawText : fallbackReply;
-
-        await sendReply({
-          channelAccessToken: tenant.lineAccessToken,
-          replyToken: event.replyToken,
-          text: replyText
-        });
-      } catch {
-        try {
-          await sendReply({
-            channelAccessToken: tenant.lineAccessToken,
-            replyToken: event.replyToken,
-            text: fallbackReply
-          });
-        } catch {
-          // Acknowledge webhook even when reply attempts fail.
-        }
-      }
+    const signature = getHeaderValue(request.headers["x-line-signature"]);
+    const rawBody = getRawBody(request);
+    if (!verifySignature({ rawBody, signature, tenant })) {
+      return reply.code(403).send({ ok: false, error: "invalid_signature" });
     }
+
+    void processEvents({
+      events: body.events ?? [],
+      tenant,
+      fallbackReplyText: options.fallbackReplyText,
+      fallbackText,
+      openclawReply,
+      sendReply
+    }).catch(() => {
+      // Prevent unhandled rejections from background processing.
+    });
 
     return reply.code(200).send({ ok: true });
   });
 }
 
 function defaultVerifySignature(input: VerifySignatureInput): boolean {
-  if (!input.signature) {
+  if (!input.signature || !input.rawBody) {
     return false;
   }
 
-  return input.tenants.some(
-    (tenant) =>
-      tenant.enabled &&
-      verifyLineSignature(input.rawBody, input.signature, tenant.lineChannelSecret)
+  return verifyLineSignature(
+    input.rawBody,
+    input.signature,
+    input.tenant.lineChannelSecret
   );
+}
+
+function defaultResolveTenant(input: TenantResolveInput, tenants: Tenant[]): Tenant | undefined {
+  const lookupTenants: TenantConfig[] = tenants.map((tenant) => ({
+    tenantId: tenant.tenantId,
+    lineDestination: tenant.lineDestination,
+    hostPattern: tenant.hostPattern,
+    enabled: tenant.enabled
+  }));
+  const resolved = resolveTenantLookup(input, lookupTenants);
+  if (!resolved) {
+    return undefined;
+  }
+
+  return tenants.find((tenant) => tenant.tenantId === resolved.tenantId);
 }
 
 async function defaultOpenClawReply(): Promise<string> {
@@ -134,12 +125,7 @@ function getRawBody(request: FastifyRequest): string {
   if (typeof withRawBody.rawBody === "string") {
     return withRawBody.rawBody;
   }
-
-  if (typeof request.body === "string") {
-    return request.body;
-  }
-
-  return JSON.stringify(request.body ?? {});
+  return "";
 }
 
 function getHeaderValue(value: string | string[] | undefined): string {
@@ -173,4 +159,52 @@ function isTextMessageEvent(event: LineWebhookEvent): event is LineMessageEvent 
     event.message?.type === "text" &&
     typeof event.message.text === "string"
   );
+}
+
+type ProcessEventsInput = {
+  events: LineWebhookEvent[];
+  tenant: Tenant;
+  fallbackReplyText?: string;
+  fallbackText: FallbackTextFn;
+  openclawReply: OpenClawReplyFn;
+  sendReply: SendReplyFn;
+};
+
+async function processEvents(input: ProcessEventsInput): Promise<void> {
+  for (const event of input.events) {
+    if (!isTextMessageEvent(event)) {
+      continue;
+    }
+
+    const userId = event.source?.userId;
+    if (!userId || userId.length === 0) {
+      continue;
+    }
+
+    const fallbackReply = input.fallbackText(input.fallbackReplyText);
+    try {
+      const openclawText = await input.openclawReply(
+        input.tenant.tenantId,
+        userId,
+        event.message.text
+      );
+      const replyText = openclawText.trim().length > 0 ? openclawText : fallbackReply;
+
+      await input.sendReply({
+        channelAccessToken: input.tenant.lineAccessToken,
+        replyToken: event.replyToken,
+        text: replyText
+      });
+    } catch {
+      try {
+        await input.sendReply({
+          channelAccessToken: input.tenant.lineAccessToken,
+          replyToken: event.replyToken,
+          text: fallbackReply
+        });
+      } catch {
+        // Best-effort fallback only.
+      }
+    }
+  }
 }

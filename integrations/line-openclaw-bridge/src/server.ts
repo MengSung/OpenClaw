@@ -19,6 +19,22 @@ export interface BuildServerOptions {
 export function buildServer(options: BuildServerOptions = {}): FastifyInstance {
   const app = Fastify();
 
+  app.addContentTypeParser(
+    "application/json",
+    { parseAs: "string" },
+    (request, body, done) => {
+      const rawBody = typeof body === "string" ? body : body.toString();
+      const withRawBody = request as typeof request & { rawBody?: string };
+      withRawBody.rawBody = rawBody;
+
+      try {
+        done(null, JSON.parse(rawBody));
+      } catch (error) {
+        done(error as Error);
+      }
+    }
+  );
+
   registerHealthRoute(app);
   registerLineWebhookRoute(app, createLineWebhookOptions(options));
 

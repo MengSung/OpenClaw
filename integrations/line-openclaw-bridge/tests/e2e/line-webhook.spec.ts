@@ -9,6 +9,14 @@ const tenant = {
   enabled: true
 };
 
+const otherTenant = {
+  tenantId: "tenant-2",
+  lineDestination: "dest-2",
+  lineChannelSecret: "secret-2",
+  lineAccessToken: "line-token-2",
+  enabled: true
+};
+
 const webhookPayload = {
   destination: "dest-1",
   events: [
@@ -26,17 +34,22 @@ const webhookPayload = {
     }
   ]
 };
+const rawWebhookPayload = JSON.stringify(webhookPayload);
 
 describe("POST /line/webhook", () => {
-  it("returns 403 when signature is invalid", async () => {
+  it("returns 403 when signature is invalid and verifies using resolved tenant + raw body", async () => {
     const verifySignature = vi.fn().mockReturnValue(false);
-    const resolveTenant = vi.fn();
+    const resolveTenant = vi.fn().mockReturnValue(tenant);
+    const openclawReply = vi.fn();
+    const sendReply = vi.fn();
 
     const app = buildServer({
       lineWebhook: {
-        tenants: [tenant],
+        tenants: [tenant, otherTenant],
         verifySignature,
-        resolveTenant
+        resolveTenant,
+        openclawReply,
+        sendReply
       }
     });
 
@@ -45,14 +58,27 @@ describe("POST /line/webhook", () => {
         method: "POST",
         url: "/line/webhook",
         headers: {
+          "content-type": "application/json",
           "x-line-signature": "invalid"
         },
-        payload: webhookPayload
+        payload: rawWebhookPayload
       });
 
       expect(response.statusCode).toBe(403);
       expect(response.json()).toEqual({ ok: false, error: "invalid_signature" });
-      expect(resolveTenant).not.toHaveBeenCalled();
+      expect(resolveTenant).toHaveBeenCalledTimes(1);
+      expect(resolveTenant).toHaveBeenCalledWith(
+        expect.objectContaining({ destination: "dest-1" }),
+        [tenant, otherTenant]
+      );
+      expect(verifySignature).toHaveBeenCalledTimes(1);
+      expect(verifySignature).toHaveBeenCalledWith({
+        rawBody: rawWebhookPayload,
+        signature: "invalid",
+        tenant
+      });
+      expect(openclawReply).not.toHaveBeenCalled();
+      expect(sendReply).not.toHaveBeenCalled();
     } finally {
       await app.close();
     }
@@ -79,13 +105,15 @@ describe("POST /line/webhook", () => {
         method: "POST",
         url: "/line/webhook",
         headers: {
+          "content-type": "application/json",
           "x-line-signature": "valid"
         },
-        payload: webhookPayload
+        payload: rawWebhookPayload
       });
 
       expect(response.statusCode).toBe(200);
       expect(response.json()).toEqual({ ok: true, skipped: "tenant_not_found" });
+      expect(verifySignature).not.toHaveBeenCalled();
       expect(openclawReply).not.toHaveBeenCalled();
       expect(sendReply).not.toHaveBeenCalled();
     } finally {
@@ -93,10 +121,11 @@ describe("POST /line/webhook", () => {
     }
   });
 
-  it("calls OpenClaw and LINE reply for text message events with replyToken", async () => {
+  it("acks quickly before async processing completes, then eventually replies", async () => {
     const verifySignature = vi.fn().mockReturnValue(true);
     const resolveTenant = vi.fn().mockReturnValue(tenant);
-    const openclawReply = vi.fn().mockResolvedValue("assistant reply");
+    const deferred = createDeferred<string>();
+    const openclawReply = vi.fn().mockImplementation(() => deferred.promise);
     const sendReply = vi.fn().mockResolvedValue(undefined);
 
     const app = buildServer({
@@ -110,22 +139,29 @@ describe("POST /line/webhook", () => {
     });
 
     try {
-      const response = await app.inject({
+      const responsePromise = app.inject({
         method: "POST",
         url: "/line/webhook",
         headers: {
+          "content-type": "application/json",
           "x-line-signature": "valid"
         },
-        payload: webhookPayload
+        payload: rawWebhookPayload
       });
 
+      await expect(raceWithTimeout(responsePromise, 40)).resolves.toBe("resolved");
+      const response = await responsePromise;
       expect(response.statusCode).toBe(200);
       expect(response.json()).toEqual({ ok: true });
 
       expect(openclawReply).toHaveBeenCalledTimes(1);
       expect(openclawReply).toHaveBeenCalledWith("tenant-1", "U123", "hello");
+      expect(sendReply).not.toHaveBeenCalled();
 
-      expect(sendReply).toHaveBeenCalledTimes(1);
+      deferred.resolve("assistant reply");
+      await waitFor(() => {
+        expect(sendReply).toHaveBeenCalledTimes(1);
+      });
       expect(sendReply).toHaveBeenCalledWith({
         channelAccessToken: "line-token-1",
         replyToken: "reply-token-1",
@@ -159,14 +195,17 @@ describe("POST /line/webhook", () => {
         method: "POST",
         url: "/line/webhook",
         headers: {
+          "content-type": "application/json",
           "x-line-signature": "valid"
         },
-        payload: webhookPayload
+        payload: rawWebhookPayload
       });
 
       expect(response.statusCode).toBe(200);
       expect(response.json()).toEqual({ ok: true });
-      expect(sendReply).toHaveBeenCalledTimes(1);
+      await waitFor(() => {
+        expect(sendReply).toHaveBeenCalledTimes(1);
+      });
       expect(sendReply).toHaveBeenCalledWith({
         channelAccessToken: "line-token-1",
         replyToken: "reply-token-1",
@@ -203,14 +242,17 @@ describe("POST /line/webhook", () => {
         method: "POST",
         url: "/line/webhook",
         headers: {
+          "content-type": "application/json",
           "x-line-signature": "valid"
         },
-        payload: webhookPayload
+        payload: rawWebhookPayload
       });
 
       expect(response.statusCode).toBe(200);
       expect(response.json()).toEqual({ ok: true });
-      expect(sendReply).toHaveBeenCalledTimes(2);
+      await waitFor(() => {
+        expect(sendReply).toHaveBeenCalledTimes(2);
+      });
       expect(sendReply).toHaveBeenNthCalledWith(1, {
         channelAccessToken: "line-token-1",
         replyToken: "reply-token-1",
@@ -226,3 +268,38 @@ describe("POST /line/webhook", () => {
     }
   });
 });
+
+function createDeferred<T>(): {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+} {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((resolver) => {
+    resolve = resolver;
+  });
+
+  return { promise, resolve };
+}
+
+async function raceWithTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<string> {
+  const timeout = new Promise<string>((resolve) => {
+    setTimeout(() => resolve("timeout"), timeoutMs);
+  });
+  const done = promise.then(() => "resolved");
+  return Promise.race([done, timeout]);
+}
+
+async function waitFor(assertion: () => void, timeoutMs = 300): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (true) {
+    try {
+      assertion();
+      return;
+    } catch (error) {
+      if (Date.now() >= deadline) {
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+  }
+}
