@@ -526,6 +526,8 @@ Run/Operate:
 
 ## Delivery Record
 
+`Delivery status: Blocked - pending manual LINE Verify and phone end-to-end test`
+
 ### Verification Summary
 
 - `cd integrations/line-openclaw-bridge && npm test` -> PASS (`15 files`, `74 tests`)
@@ -554,5 +556,7 @@ git commit -m "docs: record interactive setup delivery results"
 - `cd integrations/line-openclaw-bridge && npm test`
 - `cd integrations/line-openclaw-bridge && npm run build`
 - `cd integrations/line-openclaw-bridge && npm run setup:interactive` (wizard can be started)
+
+Note: final delivery gate is NOT yet satisfied in this record; manual LINE Verify and phone end-to-end test remain pending.
 
 全部成功才可宣告交付。
