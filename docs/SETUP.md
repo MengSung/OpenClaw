@@ -5,6 +5,16 @@
 Primary runbook:
 
 - `integrations/line-openclaw-bridge/README.md`
+- `integrations/line-openclaw-bridge/docs/INTERACTIVE_SETUP_ZH_TW.md` (手機 LINE 實測手把手流程)
+
+Interactive onboarding command:
+
+```bash
+cd integrations/line-openclaw-bridge
+npm run setup:interactive
+```
+
+The wizard writes `.env.local` and prints the final LINE `Webhook URL` to paste in LINE Developers.
 
 Operational checklist:
 

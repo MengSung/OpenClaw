@@ -30,6 +30,21 @@ cp .env.example .env
 - `OPENCLAW_TOKEN`
 - `TENANTS_JSON` (destination/secret/access token must match your LINE channel)
 
+## Interactive Setup Wizard (Phone + LINE)
+
+For operator-focused onboarding (phone LINE message -> bridge -> OpenClaw reply), use:
+
+```bash
+cd integrations/line-openclaw-bridge
+npm run setup:interactive
+```
+
+This command generates `.env.local` and prints the final `Webhook URL`.
+
+Step-by-step Traditional Chinese guide:
+
+- `integrations/line-openclaw-bridge/docs/INTERACTIVE_SETUP_ZH_TW.md`
+
 ## Local Run
 
 The package currently exposes server builders, so use `tsx` to run a local bootstrap inline:
