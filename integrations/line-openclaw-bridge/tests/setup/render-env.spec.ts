@@ -5,6 +5,22 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { renderEnvLocal } from "../../src/setup/render-env.js";
 
+function sourceTenantsJsonFromEnv(envContents: string) {
+  const tempDir = mkdtempSync(join(tmpdir(), "render-env-local-"));
+  const envPath = join(tempDir, ".env.local");
+
+  try {
+    writeFileSync(envPath, `${envContents}\n`, "utf8");
+    return spawnSync(
+      "bash",
+      ["-lc", `set -a && source '${envPath}' && set +a && printf '%s' \"$TENANTS_JSON\"`],
+      { encoding: "utf8" }
+    );
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+}
+
 describe("renderEnvLocal", () => {
   it("renders deterministic env lines with required keys and defaults", () => {
     const input = {
@@ -56,19 +72,7 @@ describe("renderEnvLocal", () => {
       port: 8080
     };
 
-    const envContents = renderEnvLocal(input);
-    const tempDir = mkdtempSync(join(tmpdir(), "render-env-local-"));
-    const envPath = join(tempDir, ".env.local");
-
-    writeFileSync(envPath, `${envContents}\n`, "utf8");
-
-    const sourced = spawnSync(
-      "bash",
-      ["-lc", `set -a && source '${envPath}' && set +a && printf '%s' \"$TENANTS_JSON\"`],
-      { encoding: "utf8" }
-    );
-
-    rmSync(tempDir, { recursive: true, force: true });
+    const sourced = sourceTenantsJsonFromEnv(renderEnvLocal(input));
 
     expect(sourced.status).toBe(0);
 
@@ -78,6 +82,33 @@ describe("renderEnvLocal", () => {
         tenantId: "tenant-a",
         lineDestination: "U123",
         lineChannelSecret: "secret",
+        lineAccessToken: "token",
+        enabled: true
+      }
+    ]);
+  });
+
+  it("escapes apostrophes so TENANTS_JSON still round-trips through shell source", () => {
+    const input = {
+      tenantId: "tenant-a",
+      lineDestination: "U123",
+      lineChannelSecret: "sec'ret",
+      lineAccessToken: "token",
+      openclawBaseUrl: "http://127.0.0.1:18789",
+      openclawToken: "oc-token",
+      ngrokBaseUrl: "https://abc.ngrok-free.app",
+      port: 8080
+    };
+
+    const sourced = sourceTenantsJsonFromEnv(renderEnvLocal(input));
+
+    expect(sourced.status).toBe(0);
+    expect(() => JSON.parse(sourced.stdout)).not.toThrow();
+    expect(JSON.parse(sourced.stdout)).toEqual([
+      {
+        tenantId: "tenant-a",
+        lineDestination: "U123",
+        lineChannelSecret: "sec'ret",
         lineAccessToken: "token",
         enabled: true
       }
