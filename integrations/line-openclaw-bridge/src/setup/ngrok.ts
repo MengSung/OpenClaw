@@ -1,5 +1,11 @@
 export async function detectNgrokHttpsUrl(fetcher: typeof fetch = fetch): Promise<string> {
-  const res = await fetcher("http://127.0.0.1:4040/api/tunnels");
+  let res: Awaited<ReturnType<typeof fetch>>;
+  try {
+    res = await fetcher("http://127.0.0.1:4040/api/tunnels");
+  } catch {
+    throw new Error("ngrok_api_unavailable");
+  }
+
   if (!res.ok) {
     throw new Error("ngrok_api_unavailable");
   }
