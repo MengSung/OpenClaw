@@ -1,0 +1,17 @@
+export async function detectNgrokHttpsUrl(fetcher: typeof fetch = fetch): Promise<string> {
+  const res = await fetcher("http://127.0.0.1:4040/api/tunnels");
+  if (!res.ok) {
+    throw new Error("ngrok_api_unavailable");
+  }
+
+  const body = (await res.json()) as {
+    tunnels?: Array<{ proto?: string; public_url?: string }>;
+  };
+
+  const url = body.tunnels?.find((t) => t.proto === "https")?.public_url;
+  if (!url) {
+    throw new Error("ngrok_https_tunnel_not_found");
+  }
+
+  return url;
+}
