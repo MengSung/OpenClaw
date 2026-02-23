@@ -52,6 +52,12 @@ describe("loadConfig", () => {
     );
   });
 
+  it("throws when REQUEST_TIMEOUT_MS is greater than max setTimeout bound", () => {
+    expect(() => loadConfig(makeEnv({ REQUEST_TIMEOUT_MS: "3000000000" }))).toThrow(
+      /REQUEST_TIMEOUT_MS/i
+    );
+  });
+
   it("throws when TENANTS_JSON is malformed", () => {
     expect(() => loadConfig(makeEnv({ TENANTS_JSON: "{not-json" }))).toThrow(
       /TENANTS_JSON/i

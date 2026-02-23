@@ -56,7 +56,8 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
     openclawToken: parsed.OPENCLAW_TOKEN,
     openclawAgentPath: parsed.OPENCLAW_AGENT_PATH,
     requestTimeoutMs: parseIntegerEnv("REQUEST_TIMEOUT_MS", parsed.REQUEST_TIMEOUT_MS, {
-      min: 1
+      min: 1,
+      max: 2147483647
     }),
     fallbackText: parsed.FALLBACK_TEXT,
     tenants
