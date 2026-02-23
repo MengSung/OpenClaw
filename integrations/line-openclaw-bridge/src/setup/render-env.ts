@@ -19,6 +19,6 @@ export function renderEnvLocal(input: SetupInput): string {
     "OPENCLAW_AGENT_PATH=/agent",
     "REQUEST_TIMEOUT_MS=8000",
     "FALLBACK_TEXT=系統忙碌中，請稍後再試。",
-    `TENANTS_JSON=${tenantsJson}`
+    `TENANTS_JSON='${tenantsJson}'`
   ].join("\n");
 }

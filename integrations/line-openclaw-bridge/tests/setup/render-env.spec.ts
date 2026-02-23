@@ -1,4 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { spawnSync } from "node:child_process";
 import { renderEnvLocal } from "../../src/setup/render-env.js";
 
 describe("renderEnvLocal", () => {
@@ -35,8 +39,48 @@ describe("renderEnvLocal", () => {
         "OPENCLAW_AGENT_PATH=/agent",
         "REQUEST_TIMEOUT_MS=8000",
         "FALLBACK_TEXT=系統忙碌中，請稍後再試。",
-        `TENANTS_JSON=${expectedTenantsJson}`
+        `TENANTS_JSON='${expectedTenantsJson}'`
       ].join("\n")
     );
+  });
+
+  it("renders TENANTS_JSON that remains valid JSON after shell-style export and source", () => {
+    const input = {
+      tenantId: "tenant-a",
+      lineDestination: "U123",
+      lineChannelSecret: "secret",
+      lineAccessToken: "token",
+      openclawBaseUrl: "http://127.0.0.1:18789",
+      openclawToken: "oc-token",
+      ngrokBaseUrl: "https://abc.ngrok-free.app",
+      port: 8080
+    };
+
+    const envContents = renderEnvLocal(input);
+    const tempDir = mkdtempSync(join(tmpdir(), "render-env-local-"));
+    const envPath = join(tempDir, ".env.local");
+
+    writeFileSync(envPath, `${envContents}\n`, "utf8");
+
+    const sourced = spawnSync(
+      "bash",
+      ["-lc", `set -a && source '${envPath}' && set +a && printf '%s' \"$TENANTS_JSON\"`],
+      { encoding: "utf8" }
+    );
+
+    rmSync(tempDir, { recursive: true, force: true });
+
+    expect(sourced.status).toBe(0);
+
+    expect(() => JSON.parse(sourced.stdout)).not.toThrow();
+    expect(JSON.parse(sourced.stdout)).toEqual([
+      {
+        tenantId: "tenant-a",
+        lineDestination: "U123",
+        lineChannelSecret: "secret",
+        lineAccessToken: "token",
+        enabled: true
+      }
+    ]);
   });
 });
