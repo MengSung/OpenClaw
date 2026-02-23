@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { OpenClawClient } from "../../src/openclaw/client.js";
+import { OpenClawClient } from "../../src/openclaw/client.ts";
 
 describe("OpenClawClient", () => {
   it("posts to the agent endpoint and returns outputText", async () => {
@@ -198,6 +198,60 @@ describe("OpenClawClient", () => {
     await expect(client.reply("tenant-1", "user-1", "hello")).rejects.toThrow(
       "OpenClaw request failed with status 500"
     );
+  });
+
+  it("falls back to CLI agent runner when HTTP endpoint returns 405", async () => {
+    const fetcher = vi.fn().mockResolvedValue(
+      new Response("Method Not Allowed", {
+        status: 405,
+        statusText: "Method Not Allowed"
+      })
+    );
+    const agentRunner = vi.fn().mockResolvedValue("cli reply");
+
+    const client = new OpenClawClient({
+      baseUrl: "http://127.0.0.1:18789",
+      token: "secret-token",
+      agentPath: "/agent",
+      timeoutMs: 500,
+      fetcher,
+      agentRunner
+    });
+
+    await expect(client.reply("tenant-1", "user-1", "hello")).resolves.toBe(
+      "cli reply"
+    );
+    expect(agentRunner).toHaveBeenCalledTimes(1);
+    expect(agentRunner).toHaveBeenCalledWith({
+      tenantId: "tenant-1",
+      userId: "user-1",
+      message: "hello",
+      timeoutMs: 500
+    });
+  });
+
+  it("still throws for non-fallback HTTP status (500)", async () => {
+    const fetcher = vi.fn().mockResolvedValue(
+      new Response("upstream failed", {
+        status: 500,
+        statusText: "Internal Server Error"
+      })
+    );
+    const agentRunner = vi.fn().mockResolvedValue("cli reply");
+
+    const client = new OpenClawClient({
+      baseUrl: "http://127.0.0.1:18789",
+      token: "secret-token",
+      agentPath: "/agent",
+      timeoutMs: 500,
+      fetcher,
+      agentRunner
+    });
+
+    await expect(client.reply("tenant-1", "user-1", "hello")).rejects.toThrow(
+      "OpenClaw request failed with status 500"
+    );
+    expect(agentRunner).not.toHaveBeenCalled();
   });
 
   it("aborts and throws when the request times out", async () => {
