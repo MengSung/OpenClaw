@@ -1,22 +1,41 @@
-export type LogRecord = {
-  level: "info" | "error";
-  message: string;
-  [key: string]: unknown;
-};
+type LogLevel = "info" | "error";
 
-function writeLog(stream: NodeJS.WriteStream, record: LogRecord): void {
+const reservedKeys = new Set(["timestamp", "level", "message"]);
+
+function sanitizeFields(fields: Record<string, unknown>): Record<string, unknown> {
+  const safeFields: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(fields)) {
+    if (reservedKeys.has(key)) {
+      continue;
+    }
+
+    safeFields[key] = value;
+  }
+
+  return safeFields;
+}
+
+function writeLog(
+  stream: NodeJS.WriteStream,
+  level: LogLevel,
+  message: string,
+  fields: Record<string, unknown>
+): void {
+  const safeFields = sanitizeFields(fields);
   const line = JSON.stringify({
+    ...safeFields,
     timestamp: new Date().toISOString(),
-    ...record
+    level,
+    message
   });
 
   stream.write(`${line}\n`);
 }
 
 export function logInfo(message: string, fields: Record<string, unknown> = {}): void {
-  writeLog(process.stdout, { level: "info", message, ...fields });
+  writeLog(process.stdout, "info", message, fields);
 }
 
 export function logError(message: string, fields: Record<string, unknown> = {}): void {
-  writeLog(process.stderr, { level: "error", message, ...fields });
+  writeLog(process.stderr, "error", message, fields);
 }

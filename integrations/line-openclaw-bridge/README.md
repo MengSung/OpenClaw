@@ -58,6 +58,12 @@ ngrok http 8080
 curl -s http://127.0.0.1:4040/api/tunnels | rg -o 'https://[^\"]+' | head -n 1
 ```
 
+Portable fallback (no `rg`):
+
+```bash
+curl -s http://127.0.0.1:4040/api/tunnels | grep -Eo 'https://[^"]+' | head -n 1
+```
+
 3. Construct webhook URL:
 
 - `https://<your-ngrok-domain>/line/webhook`
