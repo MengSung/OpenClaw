@@ -28,15 +28,16 @@ export class OpenClawClient {
   async reply(tenantId: string, userId: string, text: string): Promise<string> {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
+    const endpoint = buildEndpointUrl(this.baseUrl, this.agentPath);
 
     try {
-      const response = await this.fetcher(`${this.baseUrl}${this.agentPath}`, {
+      const response = await this.fetcher(endpoint, {
         method: "POST",
         headers: {
           authorization: `Bearer ${this.token}`,
           "content-type": "application/json"
         },
-        body: JSON.stringify({ tenantId, userId, text }),
+        body: JSON.stringify({ tenantId, userId, message: text }),
         signal: controller.signal
       });
 
@@ -59,4 +60,13 @@ export class OpenClawClient {
 
 function isAbortError(error: unknown): boolean {
   return error instanceof Error && error.name === "AbortError";
+}
+
+function buildEndpointUrl(baseUrl: string, agentPath: string): string {
+  const normalizedBaseUrl = baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`;
+  const normalizedAgentPath = agentPath.startsWith("/")
+    ? agentPath.slice(1)
+    : agentPath;
+
+  return new URL(normalizedAgentPath, normalizedBaseUrl).toString();
 }

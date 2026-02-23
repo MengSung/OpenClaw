@@ -33,12 +33,55 @@ describe("OpenClawClient", () => {
         body: JSON.stringify({
           tenantId: "tenant-1",
           userId: "user-1",
-          text: "hello"
+          message: "hello"
         }),
         signal: expect.any(AbortSignal)
       })
     );
   });
+
+  it.each([
+    {
+      baseUrl: "https://openclaw.example",
+      agentPath: "/v1/agent/reply",
+      expectedUrl: "https://openclaw.example/v1/agent/reply"
+    },
+    {
+      baseUrl: "https://openclaw.example/",
+      agentPath: "/v1/agent/reply",
+      expectedUrl: "https://openclaw.example/v1/agent/reply"
+    },
+    {
+      baseUrl: "https://openclaw.example",
+      agentPath: "v1/agent/reply",
+      expectedUrl: "https://openclaw.example/v1/agent/reply"
+    },
+    {
+      baseUrl: "https://openclaw.example/",
+      agentPath: "v1/agent/reply",
+      expectedUrl: "https://openclaw.example/v1/agent/reply"
+    }
+  ])(
+    "joins baseUrl and agentPath safely ($baseUrl + $agentPath)",
+    async ({ baseUrl, agentPath, expectedUrl }) => {
+      const fetcher = vi
+        .fn()
+        .mockResolvedValue(new Response(JSON.stringify({ outputText: "ok" })));
+
+      const client = new OpenClawClient({
+        baseUrl,
+        token: "secret-token",
+        agentPath,
+        timeoutMs: 500,
+        fetcher
+      });
+
+      await client.reply("tenant-1", "user-1", "hello");
+
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(fetcher.mock.calls[0]?.[0]).toBe(expectedUrl);
+    }
+  );
 
   it("throws when the response status is not ok", async () => {
     const fetcher = vi.fn().mockResolvedValue(
