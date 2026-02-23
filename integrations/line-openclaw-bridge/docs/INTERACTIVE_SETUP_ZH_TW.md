@@ -23,17 +23,58 @@ curl -sS -X POST "$OPENCLAW_BASE_URL/agent" \
 
 如果這裡就失敗，先修 OpenClaw 端，不要先設定 LINE。
 
-## 1. 啟動互動式設定 `npm run setup:interactive`
+## 1. 先取得 ngrok HTTPS URL（再跑 wizard）
+
+`npm run setup:interactive` 會要求你輸入 ngrok public URL，所以先做這步。
+
+先決定你要用的 bridge port（以下用 `<PORT>` 表示，常見是 `8080`），後面 wizard 的 `Bridge port` 要填同一個值。
+
+如果你還沒有 `.env`（只用來先啟動 bridge 取 URL），先建立：
 
 ```bash
 cd integrations/line-openclaw-bridge
 npm install
+cp .env.example .env
+```
+
+先啟動 bridge（終端 A）：
+
+```bash
+cd integrations/line-openclaw-bridge
+set -a && source .env && set +a
+PORT=<PORT> npx tsx --eval 'import { buildServer } from "./src/server.js"; import { loadConfig } from "./src/config/load-config.js"; const config = loadConfig(process.env); const app = buildServer({ config }); const address = await app.listen({ host: "0.0.0.0", port: config.port }); console.log(JSON.stringify({ level: "info", message: "server_listening", address }));'
+```
+
+再啟動 ngrok（終端 B）：
+
+```bash
+ngrok http <PORT>
+```
+
+擷取 ngrok HTTPS URL：
+
+```bash
+curl -s http://127.0.0.1:4040/api/tunnels | rg -o 'https://[^\"]+' | head -n 1
+```
+
+若環境沒有 `rg`，改用：
+
+```bash
+curl -s http://127.0.0.1:4040/api/tunnels | grep -Eo 'https://[^"]+' | head -n 1
+```
+
+把拿到的網址記成 `<NGROK_HTTPS_URL>`（例如 `https://abc123.ngrok-free.app`）。
+
+## 2. 啟動互動式設定 `npm run setup:interactive`
+
+```bash
+cd integrations/line-openclaw-bridge
 npm run setup:interactive
 ```
 
 執行完成後會產生 `.env.local`，並印出最終 `Webhook URL`。
 
-## 2. 每一題該填什麼（逐題對照）
+## 3. 每一題該填什麼（逐題對照）
 
 `npm run setup:interactive` 會依序詢問以下欄位：
 
@@ -57,12 +98,12 @@ npm run setup:interactive
 填 OpenClaw Bearer token。
 
 7. `Bridge port (default 8080):`
-通常直接 Enter 使用 `8080`。若你有衝突可改其他 port。
+填你在步驟 1 決定的同一個 `<PORT>`（例如 `8080`）。
 
 8. `ngrok public https url:`
-填 ngrok 給你的公開 `https://...` 基底網址（不要手動加 `/line/webhook`）。
+填步驟 1 拿到的 `<NGROK_HTTPS_URL>`（不要手動加 `/line/webhook`）。
 
-## 3. `Channel Secret` / `Channel Access Token` 取得位置
+## 4. `Channel Secret` / `Channel Access Token` 取得位置
 
 LINE Developers Console -> 進入你的 Provider -> 進入 Messaging API Channel：
 
@@ -72,9 +113,9 @@ LINE Developers Console -> 進入你的 Provider -> 進入 Messaging API Channel
 
 建議重新發 token 後，同步更新 `.env.local`，避免舊 token 造成回覆失敗。
 
-## 4. 取得 ngrok URL 與最終 `Webhook URL`
+## 5. 套用 `.env.local` 並確認最終 `Webhook URL`
 
-先啟動 bridge（使用 `.env.local`）與 ngrok：
+wizard 結束後，請改用 `.env.local` 啟動 bridge（若終端 A 還在跑舊 bridge，先 `Ctrl+C`）：
 
 ```bash
 cd integrations/line-openclaw-bridge
@@ -82,20 +123,13 @@ set -a && source .env.local && set +a
 npx tsx --eval 'import { buildServer } from "./src/server.js"; import { loadConfig } from "./src/config/load-config.js"; const config = loadConfig(process.env); const app = buildServer({ config }); const address = await app.listen({ host: "0.0.0.0", port: config.port }); console.log(JSON.stringify({ level: "info", message: "server_listening", address }));'
 ```
 
-另一個終端：
+步驟 1 的 `<NGROK_HTTPS_URL>` 加上 `/line/webhook` 就是最終 `Webhook URL`：
 
-```bash
-ngrok http 8080
-curl -s http://127.0.0.1:4040/api/tunnels | rg -o 'https://[^\"]+' | head -n 1
-```
-
-假設拿到 `https://abc123.ngrok-free.app`，最終 `Webhook URL` 就是：
-
-`https://abc123.ngrok-free.app/line/webhook`
+`<NGROK_HTTPS_URL>/line/webhook`
 
 另外，`npm run setup:interactive` 執行完成時也會直接印出 `Webhook URL`，可直接複製。
 
-## 5. LINE Developers 設定順序（必照做）
+## 6. LINE Developers 設定順序（必照做）
 
 請照這個順序點選，避免驗證成功但沒有收訊：
 
@@ -109,7 +143,7 @@ curl -s http://127.0.0.1:4040/api/tunnels | rg -o 'https://[^\"]+' | head -n 1
 
 如果 ngrok 網址改變，請重做一次 `Webhook URL -> Verify -> Use webhook`。
 
-## 6. 手機實測腳本（傳 3 則訊息，觀察回覆）
+## 7. 手機實測腳本（傳 3 則訊息，觀察回覆）
 
 用手機打開該 LINE Official Account，依序傳：
 
@@ -123,7 +157,7 @@ curl -s http://127.0.0.1:4040/api/tunnels | rg -o 'https://[^\"]+' | head -n 1
 2. 每則都要收到 bridge 回覆（不是只有第一則）。
 3. 回覆內容應反映 OpenClaw/LLM 行為，不是固定 fallback。
 
-## 7. 常見錯誤排查
+## 8. 常見錯誤排查
 
 ### A. `403 invalid_signature`
 
@@ -151,7 +185,7 @@ bridge 找不到對應租戶：
 
 1. LINE Developers 裡 `Use webhook` 沒打開。
 2. `Verify` 沒通過但忽略了錯誤。
-3. bridge 沒啟動或 port 不一致（ngrok 指向 8080，但 bridge 跑在別的 port）。
+3. bridge 沒啟動或 port 不一致（`ngrok http <PORT>` 的 `<PORT>` 與 wizard 的 `Bridge port` 不同）。
 4. ngrok 換網址後沒更新 `Webhook URL`。
 5. OpenClaw 無法連線或 token 無效，導致 bridge 內部請求失敗。
 

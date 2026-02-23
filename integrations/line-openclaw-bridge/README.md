@@ -10,7 +10,7 @@ A standalone webhook bridge for LINE Messaging API that resolves tenant config, 
 - LINE Messaging API channel credentials
 - OpenClaw API endpoint and token
 
-## Local Setup
+## Local Setup (Manual `.env` Flow)
 
 1. Install dependencies:
 
@@ -32,20 +32,48 @@ cp .env.example .env
 
 ## Interactive Setup Wizard (Phone + LINE)
 
-For operator-focused onboarding (phone LINE message -> bridge -> OpenClaw reply), use:
+For operator-focused onboarding (phone LINE message -> bridge -> OpenClaw reply), use this order:
+
+1. Pick a bridge port as `<PORT>` (for example `8080`).
+2. Start bridge using temporary `.env` (terminal A):
+
+```bash
+cd integrations/line-openclaw-bridge
+cp .env.example .env
+set -a && source .env && set +a
+PORT=<PORT> npx tsx --eval 'import { buildServer } from "./src/server.js"; import { loadConfig } from "./src/config/load-config.js"; const config = loadConfig(process.env); const app = buildServer({ config }); const address = await app.listen({ host: "0.0.0.0", port: config.port }); console.log(JSON.stringify({ level: "info", message: "server_listening", address }));'
+```
+
+3. Start ngrok on the same `<PORT>` (terminal B):
+
+```bash
+ngrok http <PORT>
+```
+
+4. Capture ngrok HTTPS URL:
+
+```bash
+curl -s http://127.0.0.1:4040/api/tunnels | rg -o 'https://[^\"]+' | head -n 1
+```
+
+Fallback (if `rg` is not available):
+
+```bash
+curl -s http://127.0.0.1:4040/api/tunnels | grep -Eo 'https://[^"]+' | head -n 1
+```
+
+5. Run wizard and paste the URL from step 4 (terminal C):
 
 ```bash
 cd integrations/line-openclaw-bridge
 npm run setup:interactive
 ```
 
-This command generates `.env.local` and prints the final `Webhook URL`.
+Wizard output generates `.env.local` and prints the final `Webhook URL`. Restart bridge and load `.env.local` after wizard completes.
 
-Step-by-step Traditional Chinese guide:
+Step-by-step Traditional Chinese guide: [INTERACTIVE_SETUP_ZH_TW.md](docs/INTERACTIVE_SETUP_ZH_TW.md)
 
-- `integrations/line-openclaw-bridge/docs/INTERACTIVE_SETUP_ZH_TW.md`
-
-## Local Run
+## Local Run (Manual `.env` Flow)
 
 The package currently exposes server builders, so use `tsx` to run a local bootstrap inline:
 
@@ -59,12 +87,12 @@ Expected local webhook endpoint:
 
 - `http://127.0.0.1:8080/line/webhook` (or your configured `PORT`)
 
-## Expose Local Service with ngrok
+## Expose Local Service with ngrok (Manual `.env` Flow)
 
 1. In another terminal, start tunnel to local bridge port:
 
 ```bash
-ngrok http 8080
+ngrok http <PORT>
 ```
 
 2. Capture HTTPS public URL:
