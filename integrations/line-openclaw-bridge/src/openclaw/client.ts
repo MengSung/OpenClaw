@@ -63,10 +63,20 @@ function isAbortError(error: unknown): boolean {
 }
 
 function buildEndpointUrl(baseUrl: string, agentPath: string): string {
+  if (isAbsoluteHttpUrl(agentPath)) {
+    throw new Error(
+      "OpenClaw agentPath must be relative, absolute URLs are not allowed"
+    );
+  }
+
   const normalizedBaseUrl = baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`;
   const normalizedAgentPath = agentPath.startsWith("/")
     ? agentPath.slice(1)
     : agentPath;
 
   return new URL(normalizedAgentPath, normalizedBaseUrl).toString();
+}
+
+function isAbsoluteHttpUrl(value: string): boolean {
+  return /^https?:\/\//i.test(value.trim());
 }

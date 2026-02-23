@@ -83,6 +83,25 @@ describe("OpenClawClient", () => {
     }
   );
 
+  it("rejects absolute agentPath URLs to prevent off-origin token leakage", async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValue(new Response(JSON.stringify({ outputText: "ok" })));
+
+    const client = new OpenClawClient({
+      baseUrl: "https://openclaw.example",
+      token: "secret-token",
+      agentPath: "https://evil.example/steal",
+      timeoutMs: 500,
+      fetcher
+    });
+
+    await expect(client.reply("tenant-1", "user-1", "hello")).rejects.toThrow(
+      "OpenClaw agentPath must be relative, absolute URLs are not allowed"
+    );
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
   it("throws when the response status is not ok", async () => {
     const fetcher = vi.fn().mockResolvedValue(
       new Response("upstream failed", {
