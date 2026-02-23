@@ -15,6 +15,7 @@ export async function runInteractiveSetup(deps: Deps): Promise<{ webhookUrl: str
   const openclawToken = await deps.ask("OpenClaw token: ");
   const portText = await deps.ask("Bridge port (default 8080): ");
   const ngrokBaseUrl = await deps.ask("ngrok public https url: ");
+  const normalizedPortText = portText.trim();
 
   const input = SetupInputSchema.parse({
     tenantId,
@@ -23,7 +24,7 @@ export async function runInteractiveSetup(deps: Deps): Promise<{ webhookUrl: str
     lineAccessToken,
     openclawBaseUrl,
     openclawToken,
-    port: Number(portText || "8080"),
+    port: Number(normalizedPortText === "" ? "8080" : normalizedPortText),
     ngrokBaseUrl
   });
 
