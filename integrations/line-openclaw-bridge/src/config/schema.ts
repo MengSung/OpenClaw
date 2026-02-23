@@ -18,7 +18,7 @@ export const EnvSchema = z.object({
   OPENCLAW_BASE_URL: z.string().url(),
   OPENCLAW_TOKEN: z.string().min(1),
   OPENCLAW_AGENT_PATH: z.string().default("/agent"),
-  REQUEST_TIMEOUT_MS: IntegerStringSchema.default("8000"),
+  REQUEST_TIMEOUT_MS: IntegerStringSchema.default("20000"),
   FALLBACK_TEXT: z.string().default("系統忙碌中，請稍後再試。"),
   TENANTS_JSON: z.string().min(2)
 });

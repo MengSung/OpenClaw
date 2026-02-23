@@ -72,7 +72,7 @@ describe("renderEnvLocal", () => {
         "OPENCLAW_BASE_URL='http://127.0.0.1:18789'",
         "OPENCLAW_TOKEN='oc-token'",
         "OPENCLAW_AGENT_PATH=/agent",
-        "REQUEST_TIMEOUT_MS=8000",
+        "REQUEST_TIMEOUT_MS=20000",
         "FALLBACK_TEXT=系統忙碌中，請稍後再試。",
         `TENANTS_JSON='${expectedTenantsJson}'`
       ].join("\n")

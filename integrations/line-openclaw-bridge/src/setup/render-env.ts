@@ -21,7 +21,7 @@ export function renderEnvLocal(input: SetupInput): string {
     `OPENCLAW_BASE_URL=${toShellSingleQuoted(input.openclawBaseUrl)}`,
     `OPENCLAW_TOKEN=${toShellSingleQuoted(input.openclawToken)}`,
     "OPENCLAW_AGENT_PATH=/agent",
-    "REQUEST_TIMEOUT_MS=8000",
+    "REQUEST_TIMEOUT_MS=20000",
     "FALLBACK_TEXT=系統忙碌中，請稍後再試。",
     `TENANTS_JSON=${toShellSingleQuoted(tenantsJson)}`
   ].join("\n");

@@ -23,7 +23,7 @@ describe("loadConfig", () => {
   it("loads tenants and timeout defaults", () => {
     const cfg = loadConfig(makeEnv());
 
-    expect(cfg.requestTimeoutMs).toBe(8000);
+    expect(cfg.requestTimeoutMs).toBe(20000);
     expect(cfg.tenants).toHaveLength(1);
     expect(cfg.tenants[0].tenantId).toBe("tenant-a");
   });
