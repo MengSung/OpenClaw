@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
+    "setup:interactive": "npm run build && node dist/setup/cli.js",
     "test": "vitest run",
     "test:health": "vitest run tests/health.spec.ts"
   },
