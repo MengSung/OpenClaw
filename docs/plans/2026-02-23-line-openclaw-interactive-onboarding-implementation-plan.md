@@ -1,0 +1,558 @@
+# LINE OpenClaw Interactive Onboarding Implementation Plan
+
+> **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
+
+**Goal:** 建立一個交互式設定流程，讓操作者可手把手完成 LINE + OpenClaw 設定（Channel Secret / Channel Access Token / Webhook URL / ngrok），並在手機 LINE 傳訊後收到 LLM 回覆。
+
+**Architecture:** 在 `line-openclaw-bridge` 內新增 `setup` 模組，分成「輸入驗證」、「`.env` 渲染」、「ngrok URL 取得」、「交互式 wizard 協調器」。CLI 只做引導、驗證、寫檔與輸出下一步，不直接綁死部署方式。執行完成後，使用者會得到可直接貼到 LINE Developers 的 Webhook URL 與驗證清單。
+
+**Tech Stack:** Node.js 18+、TypeScript、Vitest、zod、Fastify（既有）。
+
+---
+
+執行本計畫時請同時遵守：`@using-git-worktrees`、`@test-driven-development`、`@verification-before-completion`。每個 task 完成後使用 `@requesting-code-review`。
+
+## Mandatory Workflow Gate (Before Task 1)
+
+1. 在隔離 worktree 執行（不可在 `main` 直改）。
+2. 先確認 OpenClaw 模型可用：
+   - `./scripts/openclaw.sh models status --json`
+   - `./scripts/openclaw.sh agent --local --session-id llm-smoke --message "請回覆：模型已就緒" --json`
+3. 進入 bridge 目錄後先驗證基線：
+   - `cd integrations/line-openclaw-bridge && npm test && npm run build`
+
+### Task 1: 建立交互式設定資料模型與驗證
+
+**Files:**
+- Create: `integrations/line-openclaw-bridge/src/setup/schema.ts`
+- Test: `integrations/line-openclaw-bridge/tests/setup/schema.spec.ts`
+
+**Step 1: Write the failing test**
+
+```ts
+import { describe, expect, it } from "vitest";
+import { SetupInputSchema, buildWebhookUrl } from "../../src/setup/schema.js";
+
+describe("setup schema", () => {
+  it("accepts required line/openclaw inputs", () => {
+    const parsed = SetupInputSchema.parse({
+      tenantId: "tenant-a",
+      lineDestination: "U123",
+      lineChannelSecret: "secret",
+      lineAccessToken: "token",
+      openclawBaseUrl: "http://127.0.0.1:18789",
+      openclawToken: "oc-token",
+      ngrokBaseUrl: "https://abc.ngrok-free.app",
+      port: 8080
+    });
+
+    expect(parsed.tenantId).toBe("tenant-a");
+  });
+
+  it("builds webhook url from ngrok base", () => {
+    expect(buildWebhookUrl("https://abc.ngrok-free.app")).toBe(
+      "https://abc.ngrok-free.app/line/webhook"
+    );
+  });
+});
+```
+
+**Step 2: Run test to verify it fails**
+
+Run: `cd integrations/line-openclaw-bridge && npm test -- tests/setup/schema.spec.ts`
+Expected: FAIL with missing module `../../src/setup/schema.js`.
+
+**Step 3: Write minimal implementation**
+
+```ts
+import { z } from "zod";
+
+export const SetupInputSchema = z.object({
+  tenantId: z.string().min(1),
+  lineDestination: z.string().min(1),
+  lineChannelSecret: z.string().min(1),
+  lineAccessToken: z.string().min(1),
+  openclawBaseUrl: z.string().url(),
+  openclawToken: z.string().min(1),
+  ngrokBaseUrl: z.string().url(),
+  port: z.number().int().min(1).max(65535)
+});
+
+export type SetupInput = z.infer<typeof SetupInputSchema>;
+
+export function buildWebhookUrl(ngrokBaseUrl: string): string {
+  const u = new URL(ngrokBaseUrl);
+  u.pathname = "/line/webhook";
+  u.search = "";
+  u.hash = "";
+  return u.toString();
+}
+```
+
+**Step 4: Run test to verify it passes**
+
+Run: `cd integrations/line-openclaw-bridge && npm test -- tests/setup/schema.spec.ts`
+Expected: PASS.
+
+**Step 5: Commit**
+
+```bash
+git add integrations/line-openclaw-bridge/src/setup/schema.ts integrations/line-openclaw-bridge/tests/setup/schema.spec.ts
+git commit -m "feat: add interactive setup schema and webhook url builder"
+```
+
+### Task 2: 寫入 `.env.local` 渲染器（含 TENANTS_JSON）
+
+**Files:**
+- Create: `integrations/line-openclaw-bridge/src/setup/render-env.ts`
+- Test: `integrations/line-openclaw-bridge/tests/setup/render-env.spec.ts`
+
+**Step 1: Write the failing test**
+
+```ts
+import { describe, expect, it } from "vitest";
+import { renderEnvLocal } from "../../src/setup/render-env.js";
+
+describe("renderEnvLocal", () => {
+  it("renders all required keys including TENANTS_JSON", () => {
+    const out = renderEnvLocal({
+      tenantId: "tenant-a",
+      lineDestination: "U123",
+      lineChannelSecret: "secret",
+      lineAccessToken: "token",
+      openclawBaseUrl: "http://127.0.0.1:18789",
+      openclawToken: "oc-token",
+      ngrokBaseUrl: "https://abc.ngrok-free.app",
+      port: 8080
+    });
+
+    expect(out).toContain("OPENCLAW_BASE_URL=http://127.0.0.1:18789");
+    expect(out).toContain("OPENCLAW_TOKEN=oc-token");
+    expect(out).toContain("TENANTS_JSON=");
+    expect(out).toContain("lineChannelSecret");
+    expect(out).toContain("lineAccessToken");
+  });
+});
+```
+
+**Step 2: Run test to verify it fails**
+
+Run: `cd integrations/line-openclaw-bridge && npm test -- tests/setup/render-env.spec.ts`
+Expected: FAIL with missing module.
+
+**Step 3: Write minimal implementation**
+
+```ts
+import type { SetupInput } from "./schema.js";
+
+export function renderEnvLocal(input: SetupInput): string {
+  const tenantsJson = JSON.stringify([
+    {
+      tenantId: input.tenantId,
+      lineDestination: input.lineDestination,
+      lineChannelSecret: input.lineChannelSecret,
+      lineAccessToken: input.lineAccessToken,
+      enabled: true
+    }
+  ]);
+
+  return [
+    "# generated by setup:interactive",
+    `PORT=${input.port}`,
+    `OPENCLAW_BASE_URL=${input.openclawBaseUrl}`,
+    `OPENCLAW_TOKEN=${input.openclawToken}`,
+    "OPENCLAW_AGENT_PATH=/agent",
+    "REQUEST_TIMEOUT_MS=8000",
+    "FALLBACK_TEXT=系統忙碌中，請稍後再試。",
+    `TENANTS_JSON=${tenantsJson}`
+  ].join("\n");
+}
+```
+
+**Step 4: Run test to verify it passes**
+
+Run: `cd integrations/line-openclaw-bridge && npm test -- tests/setup/render-env.spec.ts`
+Expected: PASS.
+
+**Step 5: Commit**
+
+```bash
+git add integrations/line-openclaw-bridge/src/setup/render-env.ts integrations/line-openclaw-bridge/tests/setup/render-env.spec.ts
+git commit -m "feat: add env renderer for interactive setup"
+```
+
+### Task 3: 實作 ngrok 公網 URL 偵測
+
+**Files:**
+- Create: `integrations/line-openclaw-bridge/src/setup/ngrok.ts`
+- Test: `integrations/line-openclaw-bridge/tests/setup/ngrok.spec.ts`
+
+**Step 1: Write the failing test**
+
+```ts
+import { describe, expect, it, vi } from "vitest";
+import { detectNgrokHttpsUrl } from "../../src/setup/ngrok.js";
+
+describe("detectNgrokHttpsUrl", () => {
+  it("returns https tunnel url from ngrok api", async () => {
+    const fetcher = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        tunnels: [
+          { proto: "http", public_url: "http://abc.ngrok-free.app" },
+          { proto: "https", public_url: "https://abc.ngrok-free.app" }
+        ]
+      })
+    });
+
+    const out = await detectNgrokHttpsUrl(fetcher as any);
+    expect(out).toBe("https://abc.ngrok-free.app");
+  });
+});
+```
+
+**Step 2: Run test to verify it fails**
+
+Run: `cd integrations/line-openclaw-bridge && npm test -- tests/setup/ngrok.spec.ts`
+Expected: FAIL with missing module.
+
+**Step 3: Write minimal implementation**
+
+```ts
+export async function detectNgrokHttpsUrl(fetcher: typeof fetch = fetch): Promise<string> {
+  const res = await fetcher("http://127.0.0.1:4040/api/tunnels");
+  if (!res.ok) {
+    throw new Error("ngrok_api_unavailable");
+  }
+
+  const body = (await res.json()) as {
+    tunnels?: Array<{ proto?: string; public_url?: string }>;
+  };
+
+  const url = body.tunnels?.find((t) => t.proto === "https")?.public_url;
+  if (!url) {
+    throw new Error("ngrok_https_tunnel_not_found");
+  }
+
+  return url;
+}
+```
+
+**Step 4: Run test to verify it passes**
+
+Run: `cd integrations/line-openclaw-bridge && npm test -- tests/setup/ngrok.spec.ts`
+Expected: PASS.
+
+**Step 5: Commit**
+
+```bash
+git add integrations/line-openclaw-bridge/src/setup/ngrok.ts integrations/line-openclaw-bridge/tests/setup/ngrok.spec.ts
+git commit -m "feat: add ngrok https url detector"
+```
+
+### Task 4: 實作交互式 wizard 協調器
+
+**Files:**
+- Create: `integrations/line-openclaw-bridge/src/setup/wizard.ts`
+- Test: `integrations/line-openclaw-bridge/tests/setup/wizard.spec.ts`
+
+**Step 1: Write the failing test**
+
+```ts
+import { describe, expect, it, vi } from "vitest";
+import { runInteractiveSetup } from "../../src/setup/wizard.js";
+
+describe("runInteractiveSetup", () => {
+  it("writes env file and returns webhook url", async () => {
+    const ask = vi
+      .fn()
+      .mockResolvedValueOnce("tenant-a")
+      .mockResolvedValueOnce("U123")
+      .mockResolvedValueOnce("secret")
+      .mockResolvedValueOnce("token")
+      .mockResolvedValueOnce("http://127.0.0.1:18789")
+      .mockResolvedValueOnce("oc-token")
+      .mockResolvedValueOnce("8080")
+      .mockResolvedValueOnce("https://abc.ngrok-free.app");
+
+    const writeFile = vi.fn().mockResolvedValue(undefined);
+
+    const out = await runInteractiveSetup({ ask, writeFile });
+
+    expect(writeFile).toHaveBeenCalledTimes(1);
+    expect(out.webhookUrl).toBe("https://abc.ngrok-free.app/line/webhook");
+  });
+});
+```
+
+**Step 2: Run test to verify it fails**
+
+Run: `cd integrations/line-openclaw-bridge && npm test -- tests/setup/wizard.spec.ts`
+Expected: FAIL with missing module.
+
+**Step 3: Write minimal implementation**
+
+```ts
+import { buildWebhookUrl, SetupInputSchema } from "./schema.js";
+import { renderEnvLocal } from "./render-env.js";
+
+type Deps = {
+  ask: (q: string) => Promise<string>;
+  writeFile: (path: string, content: string) => Promise<void>;
+};
+
+export async function runInteractiveSetup(deps: Deps): Promise<{ webhookUrl: string }> {
+  const tenantId = await deps.ask("Tenant ID: ");
+  const lineDestination = await deps.ask("LINE destination (from webhook payload): ");
+  const lineChannelSecret = await deps.ask("LINE Channel Secret: ");
+  const lineAccessToken = await deps.ask("LINE Channel Access Token: ");
+  const openclawBaseUrl = await deps.ask("OpenClaw base URL: ");
+  const openclawToken = await deps.ask("OpenClaw token: ");
+  const portText = await deps.ask("Bridge port (default 8080): ");
+  const ngrokBaseUrl = await deps.ask("ngrok public https url: ");
+
+  const input = SetupInputSchema.parse({
+    tenantId,
+    lineDestination,
+    lineChannelSecret,
+    lineAccessToken,
+    openclawBaseUrl,
+    openclawToken,
+    port: Number(portText || "8080"),
+    ngrokBaseUrl
+  });
+
+  await deps.writeFile(".env.local", `${renderEnvLocal(input)}\n`);
+
+  return {
+    webhookUrl: buildWebhookUrl(input.ngrokBaseUrl)
+  };
+}
+```
+
+**Step 4: Run test to verify it passes**
+
+Run: `cd integrations/line-openclaw-bridge && npm test -- tests/setup/wizard.spec.ts`
+Expected: PASS.
+
+**Step 5: Commit**
+
+```bash
+git add integrations/line-openclaw-bridge/src/setup/wizard.ts integrations/line-openclaw-bridge/tests/setup/wizard.spec.ts
+git commit -m "feat: add interactive setup orchestrator"
+```
+
+### Task 5: 建立 CLI 入口與 `setup:interactive` 指令
+
+**Files:**
+- Create: `integrations/line-openclaw-bridge/src/setup/cli.ts`
+- Modify: `integrations/line-openclaw-bridge/package.json`
+- Test: `integrations/line-openclaw-bridge/tests/setup/cli.spec.ts`
+
+**Step 1: Write the failing test**
+
+```ts
+import { describe, expect, it, vi } from "vitest";
+import { runCli } from "../../src/setup/cli.js";
+
+describe("runCli", () => {
+  it("prints webhook url after setup", async () => {
+    const logs: string[] = [];
+
+    await runCli({
+      runSetup: vi.fn().mockResolvedValue({ webhookUrl: "https://abc.ngrok-free.app/line/webhook" }),
+      log: (msg: string) => logs.push(msg)
+    });
+
+    expect(logs.join("\n")).toContain("https://abc.ngrok-free.app/line/webhook");
+  });
+});
+```
+
+**Step 2: Run test to verify it fails**
+
+Run: `cd integrations/line-openclaw-bridge && npm test -- tests/setup/cli.spec.ts`
+Expected: FAIL with missing module.
+
+**Step 3: Write minimal implementation**
+
+```ts
+import { createInterface } from "node:readline/promises";
+import { stdin, stdout } from "node:process";
+import { writeFile } from "node:fs/promises";
+import { runInteractiveSetup } from "./wizard.js";
+
+type CliDeps = {
+  runSetup?: typeof runInteractiveSetup;
+  log?: (msg: string) => void;
+};
+
+export async function runCli(deps: CliDeps = {}): Promise<void> {
+  const runSetup = deps.runSetup ?? defaultRunSetup;
+  const log = deps.log ?? console.log;
+
+  const out = await runSetup({
+    ask: async () => "",
+    writeFile: async () => undefined
+  } as any);
+
+  log("Setup complete.");
+  log(`Webhook URL: ${out.webhookUrl}`);
+  log("Next: paste this URL into LINE Developers > Messaging API > Webhook URL");
+}
+
+async function defaultRunSetup() {
+  const rl = createInterface({ input: stdin, output: stdout });
+  try {
+    return await runInteractiveSetup({
+      ask: (q) => rl.question(q),
+      writeFile: (path, content) => writeFile(path, content, "utf8")
+    });
+  } finally {
+    rl.close();
+  }
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  await runCli();
+}
+```
+
+並在 `package.json` 新增：
+
+```json
+{
+  "scripts": {
+    "setup:interactive": "npm run build && node dist/setup/cli.js"
+  }
+}
+```
+
+**Step 4: Run test to verify it passes**
+
+Run: `cd integrations/line-openclaw-bridge && npm test -- tests/setup/cli.spec.ts`
+Expected: PASS.
+
+**Step 5: Commit**
+
+```bash
+git add integrations/line-openclaw-bridge/src/setup/cli.ts integrations/line-openclaw-bridge/tests/setup/cli.spec.ts integrations/line-openclaw-bridge/package.json
+git commit -m "feat: expose interactive setup cli command"
+```
+
+### Task 6: 撰寫手把手教學文件（手機 LINE 實測）
+
+**Files:**
+- Create: `integrations/line-openclaw-bridge/docs/INTERACTIVE_SETUP_ZH_TW.md`
+- Modify: `integrations/line-openclaw-bridge/README.md`
+- Modify: `docs/SETUP.md`
+
+**Step 1: Write the failing test**
+
+```bash
+cd integrations/line-openclaw-bridge
+rg -n "setup:interactive|Channel Secret|Channel Access Token|Webhook URL|Verify|Use webhook" docs/INTERACTIVE_SETUP_ZH_TW.md
+```
+
+Expected: FAIL because file does not exist.
+
+**Step 2: Run command to verify it fails**
+
+Run: `cd integrations/line-openclaw-bridge && rg -n "setup:interactive" docs/INTERACTIVE_SETUP_ZH_TW.md`
+Expected: FAIL with `No such file or directory`.
+
+**Step 3: Write minimal implementation**
+
+文件至少包含：
+- 先決條件檢查（OpenClaw LLM readiness）
+- 執行 `npm run setup:interactive` 時每一題該填什麼
+- Channel Secret / Channel Access Token 取得位置
+- 取得 ngrok URL 與最終 Webhook URL
+- LINE Developers 點選順序：`Webhook URL -> Verify -> Use webhook`
+- 手機實測腳本（傳 3 則訊息，觀察回覆）
+- 常見錯誤排查（403 invalid_signature / tenant_not_found / no response）
+
+**Step 4: Run command to verify it passes**
+
+Run: `cd integrations/line-openclaw-bridge && rg -n "setup:interactive|Channel Secret|Channel Access Token|Webhook URL|Verify|Use webhook" docs/INTERACTIVE_SETUP_ZH_TW.md`
+Expected: PASS and show matching lines.
+
+**Step 5: Commit**
+
+```bash
+git add integrations/line-openclaw-bridge/docs/INTERACTIVE_SETUP_ZH_TW.md integrations/line-openclaw-bridge/README.md docs/SETUP.md
+git commit -m "docs: add interactive line-openclaw setup tutorial"
+```
+
+### Task 7: 最終驗證與交付欄位回填
+
+**Files:**
+- Modify: `docs/plans/2026-02-23-line-openclaw-interactive-onboarding-implementation-plan.md`
+
+**Step 1: Write the failing test**
+
+```bash
+cd integrations/line-openclaw-bridge
+npm run setup:interactive
+```
+
+Expected: FAIL before Task 5 complete (missing command), PASS after Task 5 complete.
+
+**Step 2: Run verification suite**
+
+Run:
+- `cd integrations/line-openclaw-bridge && npm test`
+- `cd integrations/line-openclaw-bridge && npm run build`
+
+Expected: PASS all.
+
+**Step 3: Live flow verification (manual)**
+
+Run/Operate:
+1. 啟動 bridge（依 README）
+2. `ngrok http 8080`
+3. 將 wizard 產出的 Webhook URL 填到 LINE Developers
+4. 按 `Verify`，再開 `Use webhook`
+5. 手機 LINE 傳送文字，確認回覆來自 OpenClaw/LLM
+
+**Step 4: Fill delivery record in this plan**
+
+必填：
+- `Public ngrok URL`
+- `Final LINE Webhook URL`
+- `LINE Verify result`
+- `Phone end-to-end test result`
+- `Recorded at`
+
+## Delivery Record
+
+### Verification Summary
+
+- `cd integrations/line-openclaw-bridge && npm test` -> PASS (`15 files`, `74 tests`)
+- `cd integrations/line-openclaw-bridge && npm run build` -> PASS
+- `cd integrations/line-openclaw-bridge && npm run setup:interactive` -> PASS (TTY smoke only; sample input, not live ngrok verification)
+  - Output contains: `Setup complete.`
+  - Output contains: `Webhook URL: https://abc.ngrok-free.app/line/webhook`
+
+### Final Delivery Fields
+
+- `Public ngrok URL`: Smoke sample only (not production/live): `https://abc.ngrok-free.app`
+- `Final LINE Webhook URL`: Smoke sample only (not production/live): `https://abc.ngrok-free.app/line/webhook`
+- `LINE Verify result`: Pending manual verification (live LINE Developers Verify flow was not executed in this session)
+- `Phone end-to-end test result`: Pending manual verification (phone message round-trip was not executed in this session)
+- `Recorded at`: `2026-02-23T16:22:23+08:00`
+
+**Step 5: Commit**
+
+```bash
+git add docs/plans/2026-02-23-line-openclaw-interactive-onboarding-implementation-plan.md
+git commit -m "docs: record interactive setup delivery results"
+```
+
+## Final Validation Gate
+
+- `cd integrations/line-openclaw-bridge && npm test`
+- `cd integrations/line-openclaw-bridge && npm run build`
+- `cd integrations/line-openclaw-bridge && npm run setup:interactive` (wizard can be started)
+
+全部成功才可宣告交付。
