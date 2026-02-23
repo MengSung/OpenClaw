@@ -30,4 +30,22 @@ describe("isMainModule", () => {
   it("returns false when import meta url and argv[1] do not match", () => {
     expect(isMainModule("file:///tmp/setup-cli.ts", "/tmp/other.ts")).toBe(false);
   });
+
+  it("returns true when argv[1] symlink and import path realpath normalize to same target", () => {
+    const importMetaUrl = pathToFileURL("/tmp/real/setup-cli.ts").href;
+    const argv1 = "/tmp/symlink/setup-cli.ts";
+
+    expect(
+      isMainModule(importMetaUrl, argv1, {
+        fileUrlToPath: (url) => new URL(url).pathname,
+        resolvePath: (path) => path,
+        realpath: (path) => {
+          if (path === "/tmp/real/setup-cli.ts" || path === "/tmp/symlink/setup-cli.ts") {
+            return "/private/var/task/setup-cli.ts";
+          }
+          throw new Error(`ENOENT: ${path}`);
+        }
+      })
+    ).toBe(true);
+  });
 });
