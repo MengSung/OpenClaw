@@ -83,7 +83,36 @@ describe("OpenClawClient", () => {
     }
   );
 
-  it("rejects absolute agentPath URLs to prevent off-origin token leakage", async () => {
+  it.each([
+    "https://evil.example/steal",
+    "http:/evil.example/x",
+    "http:evil.example/x",
+    "///evil.example/x"
+  ])(
+    "rejects off-origin agentPath variant: %s",
+    async (offOriginAgentPath) => {
+      const fetcher = vi
+        .fn()
+        .mockResolvedValue(new Response(JSON.stringify({ outputText: "ok" })));
+
+      const client = new OpenClawClient({
+        baseUrl: "https://openclaw.example",
+        token: "secret-token",
+        agentPath: offOriginAgentPath,
+        timeoutMs: 500,
+        fetcher
+      });
+
+      await expect(client.reply("tenant-1", "user-1", "hello")).rejects.toThrow(
+        "OpenClaw agentPath must resolve to the same origin as baseUrl"
+      );
+      expect(fetcher).not.toHaveBeenCalled();
+    }
+  );
+
+  it("does not leak timeout timers when endpoint validation fails", async () => {
+    vi.useFakeTimers();
+
     const fetcher = vi
       .fn()
       .mockResolvedValue(new Response(JSON.stringify({ outputText: "ok" })));
@@ -96,10 +125,15 @@ describe("OpenClawClient", () => {
       fetcher
     });
 
-    await expect(client.reply("tenant-1", "user-1", "hello")).rejects.toThrow(
-      "OpenClaw agentPath must be relative, absolute URLs are not allowed"
-    );
-    expect(fetcher).not.toHaveBeenCalled();
+    try {
+      await expect(client.reply("tenant-1", "user-1", "hello")).rejects.toThrow(
+        "OpenClaw agentPath must resolve to the same origin as baseUrl"
+      );
+      expect(fetcher).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("throws when the response status is not ok", async () => {

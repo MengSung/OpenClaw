@@ -26,9 +26,9 @@ export class OpenClawClient {
   }
 
   async reply(tenantId: string, userId: string, text: string): Promise<string> {
+    const endpoint = buildEndpointUrl(this.baseUrl, this.agentPath);
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
-    const endpoint = buildEndpointUrl(this.baseUrl, this.agentPath);
 
     try {
       const response = await this.fetcher(endpoint, {
@@ -63,20 +63,14 @@ function isAbortError(error: unknown): boolean {
 }
 
 function buildEndpointUrl(baseUrl: string, agentPath: string): string {
-  if (isAbsoluteHttpUrl(agentPath)) {
+  const base = new URL(baseUrl);
+  const endpoint = new URL(agentPath, base);
+
+  if (endpoint.origin !== base.origin) {
     throw new Error(
-      "OpenClaw agentPath must be relative, absolute URLs are not allowed"
+      "OpenClaw agentPath must resolve to the same origin as baseUrl"
     );
   }
 
-  const normalizedBaseUrl = baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`;
-  const normalizedAgentPath = agentPath.startsWith("/")
-    ? agentPath.slice(1)
-    : agentPath;
-
-  return new URL(normalizedAgentPath, normalizedBaseUrl).toString();
-}
-
-function isAbsoluteHttpUrl(value: string): boolean {
-  return /^https?:\/\//i.test(value.trim());
+  return endpoint.toString();
 }
