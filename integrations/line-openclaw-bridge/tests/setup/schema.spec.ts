@@ -68,7 +68,7 @@ describe("setup schema", () => {
       "https://abc.ngrok-free.app/line/webhook"
     );
     expect(buildWebhookUrl("https://abc.ngrok-free.app/base?a=1#frag")).toBe(
-      "https://abc.ngrok-free.app/line/webhook"
+      "https://abc.ngrok-free.app/base/line/webhook"
     );
   });
 });

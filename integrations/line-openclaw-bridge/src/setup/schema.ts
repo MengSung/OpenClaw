@@ -15,7 +15,8 @@ export type SetupInput = z.infer<typeof SetupInputSchema>;
 
 export function buildWebhookUrl(ngrokBaseUrl: string): string {
   const url = new URL(ngrokBaseUrl);
-  url.pathname = "/line/webhook";
+  const basePath = url.pathname === "/" ? "" : url.pathname.replace(/\/+$/, "");
+  url.pathname = `${basePath}/line/webhook`;
   url.search = "";
   url.hash = "";
   return url.toString();
