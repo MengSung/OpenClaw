@@ -1,6 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { stdin, stdout } from "node:process";
 import { createInterface } from "node:readline/promises";
+import { pathToFileURL } from "node:url";
 import { runInteractiveSetup } from "./wizard.js";
 
 type SetupOutput = Awaited<ReturnType<typeof runInteractiveSetup>>;
@@ -22,6 +23,14 @@ export async function runCli(deps: CliDeps = {}): Promise<void> {
   log("Next: paste this URL into LINE Developers > Messaging API > Webhook URL");
 }
 
+export function isMainModule(importMetaUrl: string, argv1: string | undefined): boolean {
+  if (!argv1) {
+    return false;
+  }
+
+  return importMetaUrl === pathToFileURL(argv1).href;
+}
+
 async function defaultRunSetup(): Promise<SetupOutput> {
   const rl = createInterface({ input: stdin, output: stdout });
   try {
@@ -34,6 +43,6 @@ async function defaultRunSetup(): Promise<SetupOutput> {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMainModule(import.meta.url, process.argv[1])) {
   await runCli();
 }
