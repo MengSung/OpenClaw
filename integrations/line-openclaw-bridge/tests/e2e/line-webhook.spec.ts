@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildServer } from "../../src/server.js";
 
 const tenant = {
@@ -35,6 +35,10 @@ const webhookPayload = {
   ]
 };
 const rawWebhookPayload = JSON.stringify(webhookPayload);
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe("POST /line/webhook", () => {
   it("returns 403 when signature is invalid and verifies using resolved tenant + raw body", async () => {
@@ -267,6 +271,128 @@ describe("POST /line/webhook", () => {
       await app.close();
     }
   });
+
+  it("emits structured logs when primary and fallback async reply paths both fail", async () => {
+    const stderrWrite = vi
+      .spyOn(process.stderr, "write")
+      .mockImplementation(() => true);
+    const verifySignature = vi.fn().mockReturnValue(true);
+    const resolveTenant = vi.fn().mockReturnValue(tenant);
+    const openclawReply = vi.fn().mockRejectedValue(new Error("openclaw down"));
+    const sendReply = vi.fn().mockRejectedValue(new Error("line send failed"));
+    const fallbackText = vi.fn().mockReturnValue("fallback text");
+
+    const app = buildServer({
+      lineWebhook: {
+        tenants: [tenant],
+        verifySignature,
+        resolveTenant,
+        openclawReply,
+        sendReply,
+        fallbackText
+      }
+    });
+
+    try {
+      const response = await app.inject({
+        method: "POST",
+        url: "/line/webhook",
+        headers: {
+          "content-type": "application/json",
+          "x-line-signature": "valid"
+        },
+        payload: rawWebhookPayload
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual({ ok: true });
+
+      await waitFor(() => {
+        expect(stderrWrite.mock.calls.length).toBeGreaterThanOrEqual(2);
+      });
+
+      const errorLogs = parseErrorLogs(stderrWrite.mock.calls);
+      expect(errorLogs).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            message: "LINE webhook event processing failed",
+            phase: "primary_reply",
+            tenantId: "tenant-1",
+            replyToken: "reply-token-1",
+            errorMessage: "openclaw down",
+            level: "error"
+          }),
+          expect.objectContaining({
+            message: "LINE webhook event processing failed",
+            phase: "fallback_reply",
+            tenantId: "tenant-1",
+            replyToken: "reply-token-1",
+            errorMessage: "line send failed",
+            level: "error"
+          })
+        ])
+      );
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("emits structured logs when background async processing exits unexpectedly", async () => {
+    const stderrWrite = vi
+      .spyOn(process.stderr, "write")
+      .mockImplementation(() => true);
+    const verifySignature = vi.fn().mockReturnValue(true);
+    const resolveTenant = vi.fn().mockReturnValue(tenant);
+    const openclawReply = vi.fn().mockResolvedValue("unused");
+    const sendReply = vi.fn();
+    const fallbackText = vi.fn().mockImplementation(() => {
+      throw new Error("fallback formatter crashed");
+    });
+
+    const app = buildServer({
+      lineWebhook: {
+        tenants: [tenant],
+        verifySignature,
+        resolveTenant,
+        openclawReply,
+        sendReply,
+        fallbackText
+      }
+    });
+
+    try {
+      const response = await app.inject({
+        method: "POST",
+        url: "/line/webhook",
+        headers: {
+          "content-type": "application/json",
+          "x-line-signature": "valid"
+        },
+        payload: rawWebhookPayload
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual({ ok: true });
+      expect(sendReply).not.toHaveBeenCalled();
+
+      await waitFor(() => {
+        const errorLogs = parseErrorLogs(stderrWrite.mock.calls);
+        expect(errorLogs).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              message: "LINE webhook async processing failed",
+              phase: "process_events",
+              tenantId: "tenant-1",
+              errorMessage: "fallback formatter crashed",
+              level: "error"
+            })
+          ])
+        );
+      });
+    } finally {
+      await app.close();
+    }
+  });
 });
 
 function createDeferred<T>(): {
@@ -302,4 +428,14 @@ async function waitFor(assertion: () => void, timeoutMs = 300): Promise<void> {
       await new Promise((resolve) => setTimeout(resolve, 5));
     }
   }
+}
+
+function parseErrorLogs(calls: unknown[][]): Array<Record<string, unknown>> {
+  return calls
+    .map((call) => call[0])
+    .filter((raw): raw is string => typeof raw === "string")
+    .map((raw) => raw.trim())
+    .filter((raw) => raw.length > 0)
+    .map((raw) => JSON.parse(raw) as Record<string, unknown>)
+    .filter((entry) => entry.level === "error");
 }

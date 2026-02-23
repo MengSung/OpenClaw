@@ -32,8 +32,22 @@ describe("loadConfig", () => {
     expect(() => loadConfig(makeEnv({ PORT: "abc" }))).toThrow(/PORT/i);
   });
 
+  it("throws when PORT is lower than 1", () => {
+    expect(() => loadConfig(makeEnv({ PORT: "0" }))).toThrow(/PORT/i);
+  });
+
+  it("throws when PORT is greater than 65535", () => {
+    expect(() => loadConfig(makeEnv({ PORT: "65536" }))).toThrow(/PORT/i);
+  });
+
   it("throws when REQUEST_TIMEOUT_MS is not a valid integer", () => {
     expect(() => loadConfig(makeEnv({ REQUEST_TIMEOUT_MS: "8s" }))).toThrow(
+      /REQUEST_TIMEOUT_MS/i
+    );
+  });
+
+  it("throws when REQUEST_TIMEOUT_MS is less than 1", () => {
+    expect(() => loadConfig(makeEnv({ REQUEST_TIMEOUT_MS: "0" }))).toThrow(
       /REQUEST_TIMEOUT_MS/i
     );
   });

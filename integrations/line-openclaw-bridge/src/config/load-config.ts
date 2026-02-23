@@ -17,10 +17,21 @@ export type AppConfig = {
   }>;
 };
 
-function parseIntegerEnv(name: string, value: string): number {
+type IntegerBounds = {
+  min?: number;
+  max?: number;
+};
+
+function parseIntegerEnv(name: string, value: string, bounds: IntegerBounds = {}): number {
   const parsed = Number(value);
   if (!Number.isInteger(parsed) || !Number.isFinite(parsed)) {
     throw new Error(`${name} must be a finite integer`);
+  }
+  if (typeof bounds.min === "number" && parsed < bounds.min) {
+    throw new Error(`${name} must be >= ${bounds.min}`);
+  }
+  if (typeof bounds.max === "number" && parsed > bounds.max) {
+    throw new Error(`${name} must be <= ${bounds.max}`);
   }
 
   return parsed;
@@ -40,11 +51,13 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
   const tenants = TenantSchema.array().parse(tenantsRaw);
 
   return {
-    port: parseIntegerEnv("PORT", parsed.PORT),
+    port: parseIntegerEnv("PORT", parsed.PORT, { min: 1, max: 65535 }),
     openclawBaseUrl: parsed.OPENCLAW_BASE_URL,
     openclawToken: parsed.OPENCLAW_TOKEN,
     openclawAgentPath: parsed.OPENCLAW_AGENT_PATH,
-    requestTimeoutMs: parseIntegerEnv("REQUEST_TIMEOUT_MS", parsed.REQUEST_TIMEOUT_MS),
+    requestTimeoutMs: parseIntegerEnv("REQUEST_TIMEOUT_MS", parsed.REQUEST_TIMEOUT_MS, {
+      min: 1
+    }),
     fallbackText: parsed.FALLBACK_TEXT,
     tenants
   };

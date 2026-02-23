@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { AppConfig } from "../config/load-config.js";
+import { logError } from "../observability/logger.js";
 import { fallbackText as defaultFallbackText } from "../reply/fallback.js";
 import {
   sendLineReply as defaultSendLineReply,
@@ -81,8 +82,12 @@ export function registerLineWebhookRoute(
       fallbackText,
       openclawReply,
       sendReply
-    }).catch(() => {
-      // Prevent unhandled rejections from background processing.
+    }).catch((error) => {
+      logError("LINE webhook async processing failed", {
+        tenantId: tenant.tenantId,
+        phase: "process_events",
+        errorMessage: toErrorMessage(error)
+      });
     });
 
     return reply.code(200).send({ ok: true });
@@ -195,16 +200,36 @@ async function processEvents(input: ProcessEventsInput): Promise<void> {
         replyToken: event.replyToken,
         text: replyText
       });
-    } catch {
+    } catch (error) {
+      logError("LINE webhook event processing failed", {
+        tenantId: input.tenant.tenantId,
+        replyToken: event.replyToken,
+        phase: "primary_reply",
+        errorMessage: toErrorMessage(error)
+      });
+
       try {
         await input.sendReply({
           channelAccessToken: input.tenant.lineAccessToken,
           replyToken: event.replyToken,
           text: fallbackReply
         });
-      } catch {
-        // Best-effort fallback only.
+      } catch (fallbackError) {
+        logError("LINE webhook event processing failed", {
+          tenantId: input.tenant.tenantId,
+          replyToken: event.replyToken,
+          phase: "fallback_reply",
+          errorMessage: toErrorMessage(fallbackError)
+        });
       }
     }
   }
+}
+
+function toErrorMessage(error: unknown): string {
+  if (error instanceof Error && typeof error.message === "string") {
+    return error.message;
+  }
+
+  return String(error);
 }
