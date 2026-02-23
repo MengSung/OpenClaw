@@ -1,0 +1,112 @@
+import { describe, expect, it, vi } from "vitest";
+import { OpenClawClient } from "../../src/openclaw/client.js";
+
+describe("OpenClawClient", () => {
+  it("posts to the agent endpoint and returns outputText", async () => {
+    const fetcher = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ outputText: "assistant reply" }), {
+        status: 200,
+        headers: { "content-type": "application/json" }
+      })
+    );
+
+    const client = new OpenClawClient({
+      baseUrl: "https://openclaw.example",
+      token: "secret-token",
+      agentPath: "/v1/agent/reply",
+      timeoutMs: 500,
+      fetcher
+    });
+
+    const text = await client.reply("tenant-1", "user-1", "hello");
+
+    expect(text).toBe("assistant reply");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher).toHaveBeenCalledWith(
+      "https://openclaw.example/v1/agent/reply",
+      expect.objectContaining({
+        method: "POST",
+        headers: {
+          authorization: "Bearer secret-token",
+          "content-type": "application/json"
+        },
+        body: JSON.stringify({
+          tenantId: "tenant-1",
+          userId: "user-1",
+          text: "hello"
+        }),
+        signal: expect.any(AbortSignal)
+      })
+    );
+  });
+
+  it("throws when the response status is not ok", async () => {
+    const fetcher = vi.fn().mockResolvedValue(
+      new Response("upstream failed", {
+        status: 500,
+        statusText: "Internal Server Error"
+      })
+    );
+
+    const client = new OpenClawClient({
+      baseUrl: "https://openclaw.example",
+      token: "secret-token",
+      agentPath: "/v1/agent/reply",
+      timeoutMs: 500,
+      fetcher
+    });
+
+    await expect(client.reply("tenant-1", "user-1", "hello")).rejects.toThrow(
+      "OpenClaw request failed with status 500"
+    );
+  });
+
+  it("aborts and throws when the request times out", async () => {
+    vi.useFakeTimers();
+    const fetcher = vi.fn().mockImplementation(
+      (_url: string | URL | Request, init?: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            const abortError = new Error("aborted");
+            abortError.name = "AbortError";
+            reject(abortError);
+          });
+        })
+    );
+
+    const client = new OpenClawClient({
+      baseUrl: "https://openclaw.example",
+      token: "secret-token",
+      agentPath: "/v1/agent/reply",
+      timeoutMs: 100,
+      fetcher
+    });
+
+    try {
+      const pending = client.reply("tenant-1", "user-1", "hello");
+      const assertion = expect(pending).rejects.toThrow(
+        "OpenClaw request timed out"
+      );
+      await vi.advanceTimersByTimeAsync(100);
+      await assertion;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("returns an empty string when outputText is missing", async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValue(new Response(JSON.stringify({}), { status: 200 }));
+
+    const client = new OpenClawClient({
+      baseUrl: "https://openclaw.example",
+      token: "secret-token",
+      agentPath: "/v1/agent/reply",
+      timeoutMs: 500,
+      fetcher
+    });
+
+    await expect(client.reply("tenant-1", "user-1", "hello")).resolves.toBe("");
+  });
+});
